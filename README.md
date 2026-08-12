@@ -106,8 +106,8 @@ storage architecture, not from the engine favoring its own format.
 
 **Prerequisites**
 
-- Vertica 24.x or later (the included outputs are from 26.2); a single node is fine
-- The geospatial functions (`ST_Distance`, `ST_GeographyFromText`) — included in
+- Vertica 26.x or later (the included outputs are from 26.2); a single node is fine
+- The geospatial functions (`ST_Distance`, `ST_GeographyFromText`) - included in
   standard Vertica installations
 - ~25 GB free disk on the database filesystem for the full 800M run
   (~4 GB ROS + ~13 GB temporary Parquet if you run the benchmark)
@@ -177,7 +177,7 @@ story - and it ships **pre-executed**, so no setup is needed just to read it:
   jupyter nbconvert --to html Vertica_Banking_Fraud_Demo_v11.ipynb
   ```
 
-  For the PDF, open the generated HTML in a browser and print to PDF — this
+  For the PDF, open the generated HTML in a browser and print to PDF - this
   keeps the notebook styling and fonts (the included PDF was produced this way).
 
 ---
@@ -185,7 +185,7 @@ story - and it ships **pre-executed**, so no setup is needed just to read it:
 ## Notes on the design
 
 - The dataset is **100% synthetic** and generated inside Vertica by the scripts
-  themselves (TIMESERIES-based number generation — no external files). Any
+  themselves (TIMESERIES-based number generation - no external files). Any
   resemblance to real persons or institutions is coincidental; "Jordan Blake" is
   a fictional persona.
 - The fraud story is deterministic by construction, so every run reproduces the
