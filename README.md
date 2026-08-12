@@ -42,7 +42,7 @@ machine (8 cores, 16 GB RAM) on an Apple M5 Pro laptop.
 | PL/vSQL pre-transfer scans | **21 ms** - 6 HOLD + REVIEW alerts, $44,244 protected |
 | One-time 800M data build | ~9 minutes |
 
-And from the companion lakehouse benchmark — the same queries, the same 800M
+And from the companion lakehouse benchmark - the same queries, the same 800M
 rows, re-executed against a hive-partitioned Parquet copy (the Iceberg data
 plane):
 
