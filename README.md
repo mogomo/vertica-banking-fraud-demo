@@ -34,12 +34,12 @@ machine (8 cores, 16 GB RAM) on an Apple M5 Pro laptop.
 |---|---|
 | Physical events in one table | 800,000,000 (12 monthly partitions) |
 | Monthly aggregation of all 800M rows | **5 ms** (Live Aggregate Projection, proven with PROFILE) |
-| MATCH fraud-journey reconstruction | **18 ms** — 18 identical 8-step journeys found |
+| MATCH fraud-journey reconstruction | **18 ms** - 18 identical 8-step journeys found |
 | Coordination analysis | 4 activation waves via CONDITIONAL_TRUE_EVENT |
 | Point-in-time features + network degrees | **85 ms** |
-| In-database LOGISTIC_REG training | **106 ms** — 96–99% risk where rules saw 6–13% |
-| Geospatial impossible-travel check | **11 ms** — every candidate "flew" at 3,000+ km/h |
-| PL/vSQL pre-transfer scans | **21 ms** — 6 HOLD + REVIEW alerts, $44,244 protected |
+| In-database LOGISTIC_REG training | **106 ms** - 96–99% risk where rules saw 6–13% |
+| Geospatial impossible-travel check | **11 ms** - every candidate "flew" at 3,000+ km/h |
+| PL/vSQL pre-transfer scans | **21 ms** - 6 HOLD + REVIEW alerts, $44,244 protected |
 | One-time 800M data build | ~9 minutes |
 
 And from the companion lakehouse benchmark — the same queries, the same 800M
@@ -54,7 +54,7 @@ plane):
 | Geospatial impossible travel | 11 ms | 914 ms | 83× |
 
 Honesty check included: on a brute-force full scan where no Live Aggregate
-Projection can help, **Parquet actually won (6.1 s vs 7.9 s)** — Vertica reads
+Projection can help, **Parquet actually won (6.1 s vs 7.9 s)** - Vertica reads
 the open format at full engine speed. The orders of magnitude above come from the
 storage architecture, not from the engine favoring its own format.
 
@@ -77,7 +77,7 @@ storage architecture, not from the engine favoring its own format.
 
 1. **One table for everything.** One physical event table, monthly partitions, a
    projection sorted by `(account_id, event_ts)`, and a Live Aggregate Projection
-   created *before* loading — maintained continuously as rows arrive.
+   created *before* loading - maintained continuously as rows arrive.
 2. **Milliseconds at full scale.** A monthly aggregation written against the base
    table only; `PROFILE` and the system tables prove the optimizer silently
    answered from the LAP in 5 ms.
@@ -137,16 +137,16 @@ all data internally, runs the investigation, prints a PASS/CHECK proof table for
 every invariant, and ends with a per-step elapsed-time breakdown taken from
 `v_monitor.query_requests`.
 
-**3. (Optional) Run the lakehouse benchmark** — after the demo, in the same
+**3. (Optional) Run the lakehouse benchmark** - after the demo, in the same
 database uptime (it reads the demo run's timings from the monitoring tables):
 
 ```bash
 vsql -f Vertica_Lakehouse_Benchmark_800M_v4.sql 2>&1 | tee lakehouse_output.txt
 ```
 
-It exports the demo table to partitioned Parquet (~10 minutes), re-runs the demo
+It exports the demo table to partitioned Parquet (~10 minutes), reruns the demo
 queries on both storages, prints the comparison matrices, and **cleans up after
-itself** — the Parquet files and its `lakehouse_bench` schema are removed; the
+itself** - the Parquet files and its `lakehouse_bench` schema are removed; the
 demo table is never modified.
 
 **Expected results.** Whatever the scale, the proof table should show PASS on
@@ -155,7 +155,7 @@ at 18:10, and Jordan's $8,900. Timings will vary with hardware; the ratios are
 the point.
 
 **4. The Jupyter Notebook.** The notebook is the readable version of the whole
-story — and it ships **pre-executed**, so no setup is needed just to read it:
+story - and it ships **pre-executed**, so no setup is needed just to read it:
 
 - **Easiest:** open `Vertica_Banking_Fraud_Demo_v11.ipynb` directly on GitHub
   (it renders with all charts and tables), or open the `.html` in any browser /
@@ -201,8 +201,7 @@ story — and it ships **pre-executed**, so no setup is needed just to read it:
 ## Disclaimer
 
 **This is demonstration code, provided for evaluation and learning purposes
-only. It is intended to be run in a QA / test / lab environment - not in a
-production environment.**
+only. It is intended to be run in a QA / test environment - not in production.**
 
 The scripts drop and recreate schemas, generate hundreds of millions of rows,
 consume significant disk space and CPU, remove directories on the database host
