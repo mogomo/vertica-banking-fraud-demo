@@ -1,0 +1,297 @@
+vsql -f Vertica_Banking_Fraud_Demo_vsql_v19.sql 
+
+================================================================================
+VERTICA BANKING FRAUD DEMO
+From a disputed transfer to an explainable pre-transfer intervention
+================================================================================
+
+THE STORY
+A bank stores hundreds of millions of digital-banking events.
+Jordan Blake disputed an $8,900 transfer. The device was trusted, the
+authentication succeeded and the amount was plausible - every individual event
+looked legitimate. Conventional fraud controls saw nothing.
+
+THE QUESTION
+Can one analytical platform look at the complete event history, explain what
+really happened, and stop the next fraudulent transfer before money leaves?
+
+THE FLOW
+Physical events -> Partitions / LAP -> MATCH -> TIMESERIES -> ML -> Network
+-> Geospatial -> Real-time decision -> HOLD + REVIEW
+================================================================================
+
+DEMO ENVIRONMENT
++--------------------------+----------------------------------------------------------+
+|           item           |                          value                           |
++--------------------------+----------------------------------------------------------+
+| Vertica version          | Vertica Analytic Database v26.2.0-1                      |
+| Database nodes           | 1                                                        |
+| Host platform            | UTM virtual machine                                      |
+| Operating system         | Rocky Linux 9 (aarch64)                                  |
+| Processor                | Apple M5 Pro                                             |
+| CPU cores                | 8                                                        |
+| Memory                   | 16 GB                                                    |
+| Target physical events   | 800,000,000                                              |
++--------------------------+----------------------------------------------------------+
+(8 rows)
+
+
+================================================================================
+1) SCALE FOUNDATION - ONE PHYSICAL BANKING EVENT TABLE
+One monthly-partitioned table holds the complete event history. A Live Aggregate
+Projection (LAP) is created before loading, so Vertica maintains the monthly
+aggregation continuously as rows arrive.
+================================================================================
+Generating the number seed (1/16 of the total row count) with TIMESERIES...
+Loading background banking traffic - chunk 1 of 4...
+Loading background banking traffic - chunk 2 of 4...
+Loading background banking traffic - chunk 3 of 4...
+Loading background banking traffic - chunk 4 of 4...
+Embedding the fraud story inside the same physical table...
+Data ready: background traffic plus the embedded 20,188-event fraud story.
+
+================================================================================
+2) MILLISECOND ANSWERS AT FULL SCALE
+How fast can the complete event history be aggregated? The SQL below references
+only the base table banking_events. PROFILE captures what the optimizer really
+did - it silently answers from the maintained LAP.
+================================================================================
+vsql:Vertica_Banking_Fraud_Demo_vsql_v19.sql:447: NOTICE 4788:  Statement is being profiled
+HINT:  Select * from v_monitor.execution_engine_profiles where transaction_id=45035996273723975 and statement_id=1;
+vsql:Vertica_Banking_Fraud_Demo_vsql_v19.sql:447: NOTICE 3557:  Initiator memory for query: [on pool general: 1976001 KB, minimum: 1976001 KB]
+vsql:Vertica_Banking_Fraud_Demo_vsql_v19.sql:447: NOTICE 5077:  Total memory required by query: [1976001 KB]
++------+-------+-------------+
+| year | month | event_count |
++------+-------+-------------+
+| 2026 |     1 |    67945206 |
+| 2026 |     2 |    61369863 |
+| 2026 |     3 |    67945205 |
+| 2026 |     4 |    65753425 |
+| 2026 |     5 |    67945206 |
+| 2026 |     6 |    65753424 |
+| 2026 |     7 |    67945206 |
+| 2026 |     8 |    67965393 |
+| 2026 |     9 |    65753425 |
+| 2026 |    10 |    67945205 |
+| 2026 |    11 |    65753425 |
+| 2026 |    12 |    67925017 |
++------+-------+-------------+
+(12 rows)
+
+
+OPTIMIZER PROOF - taken from Vertica system tables for the query above
++-------------+------------------------------------------+------------+--------------------+--------+
+| source_rows |           selected_projection            | elapsed_ms | monthly_partitions | status |
++-------------+------------------------------------------+------------+--------------------+--------+
+|   800000000 | banking_events_monthly_lap               |          5 |                 12 | PASS   |
++-------------+------------------------------------------+------------+--------------------+--------+
+(1 row)
+
+
+================================================================================
+3) THE HISTORICAL INVESTIGATION - WHAT REALLY HAPPENED TO JORDAN BLAKE?
+Individually every event looked normal. MATCH searches event order and timing
+inside the August partition for the complete journey:
+login -> balance -> profile -> beneficiary -> tests -> large transfer -> complaint
+================================================================================
+MATCH RESULT - the disputed transfer is not an isolated case
++------------------+--------------+------------------+
+| matched_accounts | matched_rows | max_duration_min |
++------------------+--------------+------------------+
+|               18 |          144 |               28 |
++------------------+--------------+------------------+
+(1 row)
+
+
+AND IT WAS COORDINATED - CONDITIONAL_TRUE_EVENT groups the journey start times
+into waves; a new wave starts when the gap between journeys exceeds 30 minutes.
++------+-------------+----------+--------------+
+| wave | wave_start  | accounts | accounts_bar |
++------+-------------+----------+--------------+
+|    1 | 08/01 09:00 |        4 | [####.]      |
+|    2 | 08/02 14:00 |        5 | [#####]      |
+|    3 | 08/03 11:00 |        4 | [####.]      |
+|    4 | 08/04 09:03 |        5 | [#####]      |
++------+-------------+----------+--------------+
+(4 rows)
+
+
+================================================================================
+4) THE JOURNEY MINUTE BY MINUTE
+TIMESERIES normalizes Jordan Blake onto a one-minute behavioral grid.
+Only the minutes where the behavioral stage changes are shown.
+================================================================================
++--------------+-------+--------------------+---------------------------------+
+| minute_slice | stage |     stage_name     |            timeline             |
++--------------+-------+--------------------+---------------------------------+
+| 09:03        |     1 | Login              | [*............................] |
+| 09:05        |     2 | Balance check      | [--*..........................] |
+| 09:07        |     3 | Profile changed    | [----*........................] |
+| 09:09        |     4 | Beneficiary added  | [------*......................] |
+| 09:11        |     5 | $25 test           | [--------*....................] |
+| 09:14        |     6 | $40 test           | [-----------*.................] |
+| 09:17        |     7 | $8,900 transfer    | [--------------*..............] |
+| 09:31        |     8 | Complaint          | [----------------------------*] |
++--------------+-------+--------------------+---------------------------------+
+(8 rows)
+
+
+================================================================================
+5) LIVE DETECTION - CAN THE PATTERN BE RECOGNIZED AS IT DEVELOPS?
+Two snapshots are evaluated: 18:05 and 18:10 on August 5. Every feature uses only
+information available at that moment - no future-data leakage. Historical labels
+train an in-database LOGISTIC_REG model; the live snapshot is then scored.
+================================================================================
+IN-DATABASE LOGISTIC_REG TRAINING
+Training complete. The live 18:10 snapshot is now scored.
+
+RISK GAP - conventional rules vs in-database ML (each * is about 3 points)
++-----------+-------+---------+------------------------------------+---------+------------------------------------+
+|  account  | stage |  rule   |              rule_bar              |   ml    |               ml_bar               |
++-----------+-------+---------+------------------------------------+---------+------------------------------------+
+| C-7200006 |     4 | 9.3%    | ***                                | 98.9%   | *********************************  |
+| C-7200005 |     4 | 10.6%   | ****                               | 98.9%   | *********************************  |
+| C-7200004 |     4 | 12.6%   | ****                               | 98.9%   | *********************************  |
+| C-7200001 |     3 | 6.0%    | **                                 | 96.7%   | ********************************   |
+| C-7200002 |     3 | 6.9%    | **                                 | 96.7%   | ********************************   |
+| C-7200003 |     3 | 7.2%    | **                                 | 96.7%   | ********************************   |
++-----------+-------+---------+------------------------------------+---------+------------------------------------+
+(6 rows)
+
+
+================================================================================
+6) INDEPENDENT EVIDENCE - NETWORK AND GEOSPATIAL
+ML alone is not enough to act. Two independent checks confirm the risk: shared
+infrastructure (devices, IPs, beneficiaries) and physically impossible movement
+between each home city and the ring location.
+================================================================================
+RELATIONSHIP NETWORK @ 18:10 - accounts sharing each device, IP and beneficiary
++-----------+------------+--------+-----------------+---------+-------------------+
+|  account  | device_deg | ip_deg | beneficiary_deg | network |   evidence_bar    |
++-----------+------------+--------+-----------------+---------+-------------------+
+| C-7200006 |         15 |     18 |               6 | 3/3     | [###############] |
+| C-7200005 |         13 |      1 |               6 | 2/3     | [##########.....] |
+| C-7200004 |          1 |     17 |               6 | 2/3     | [##########.....] |
+| C-7200001 |          1 |     17 |               6 | 2/3     | [##########.....] |
+| C-7200002 |         15 |      1 |               6 | 2/3     | [##########.....] |
+| C-7200003 |         12 |     18 |               6 | 3/3     | [###############] |
++-----------+------------+--------+-----------------+---------+-------------------+
+(6 rows)
+
+
+IMPOSSIBLE TRAVEL @ 18:10 - ST_Distance between consecutive event locations
++-----------+--------------------+---------+------+-----------+------------+
+|  account  |       route        | minutes |  km  | speed_kmh |  verdict   |
++-----------+--------------------+---------+------+-----------+------------+
+| C-7200001 | Boston -> Miami    |      32 | 2025 |      3798 | IMPOSSIBLE |
+| C-7200002 | Boston -> Miami    |      32 | 2025 |      3798 | IMPOSSIBLE |
+| C-7200003 | Boston -> Miami    |      32 | 2025 |      3798 | IMPOSSIBLE |
+| C-7200004 | Boston -> Miami    |      32 | 2025 |      3798 | IMPOSSIBLE |
+| C-7200005 | Boston -> Miami    |      32 | 2025 |      3798 | IMPOSSIBLE |
+| C-7200006 | Boston -> Miami    |      32 | 2025 |      3798 | IMPOSSIBLE |
++-----------+--------------------+---------+------+-----------+------------+
+(6 rows)
+
+
+The same physics already condemned the historical ring:
++--------------------------------+---------------+---------------+
+| historical_accounts_impossible | min_speed_kmh | max_speed_kmh |
++--------------------------------+---------------+---------------+
+|                             18 |          3072 |          7536 |
++--------------------------------+---------------+---------------+
+(1 row)
+
+
+================================================================================
+7) THE PRE-TRANSFER DECISION - ALL GATES MUST AGREE
+A PL/vSQL scan runs every five minutes. It acts only when behavioral stage, ML
+probability and network evidence agree, and no large transfer or complaint
+exists yet. At 18:05 nothing qualifies; at 18:10 six accounts do.
+================================================================================
+FIVE MINUTES APART - TWO SCAN RESULTS
++-------+-----------------+--------+--------------+
+| scan  | accounts_scored | alerts | est_exposure |
++-------+-----------------+--------+--------------+
+| 18:05 |             853 |      0 | $0           |
+| 18:10 |             853 |      6 | $44,244      |
++-------+-----------------+--------+--------------+
+(2 rows)
+
+
+FINAL ALERTS @ 18:10 - HOLD + REVIEW before any money moves
++-----------+-------+-----+---------+---------+----------+---------------+
+|  account  | stage | net |  rule   |   ml    | exposure |    action     |
++-----------+-------+-----+---------+---------+----------+---------------+
+| C-7200006 | 4/6   | 3/3 | 9.3%    | 98.9%   | $7,374   | HOLD + REVIEW |
+| C-7200005 | 4/6   | 2/3 | 10.6%   | 98.9%   | $7,374   | HOLD + REVIEW |
+| C-7200004 | 4/6   | 2/3 | 12.6%   | 98.9%   | $7,374   | HOLD + REVIEW |
+| C-7200001 | 3/6   | 2/3 | 6.0%    | 96.7%   | $7,374   | HOLD + REVIEW |
+| C-7200002 | 3/6   | 2/3 | 6.9%    | 96.7%   | $7,374   | HOLD + REVIEW |
+| C-7200003 | 3/6   | 3/3 | 7.2%    | 96.7%   | $7,374   | HOLD + REVIEW |
++-----------+-------+-----+---------+---------+----------+---------------+
+(6 rows)
+
+
+FINAL REVEAL - Jordan Blake was part of the historical claimant ring
++------------+----------------------+--------------+-------------------+
+| account_id |      fraud_role      |     ring     | disputed_transfer |
++------------+----------------------+--------------+-------------------+
+|    7000001 | SYNTHETIC_CLAIMANT   | RING-ALPHA   |           8900.00 |
++------------+----------------------+--------------+-------------------+
+(1 row)
+
+
+FINAL PROOF - every invariant of this run
++-----------------------------+-----------+-----------+--------+
+|            proof            |  actual   | expected  | status |
++-----------------------------+-----------+-----------+--------+
+| Physical events             | 800000000 | 800000000 | PASS   |
+| August case events          |     20188 |     20188 | PASS   |
+| MATCH historical journeys   |        18 |        18 | PASS   |
+| Impossible-travel movements |        24 |        24 | PASS   |
+| 18:10 pre-transfer alerts   |         6 |         6 | PASS   |
+| Jordan transfer             |      8900 |      8900 | PASS   |
++-----------------------------+-----------+-----------+--------+
+(6 rows)
+
+
+================================================================================
+ELAPSED TIME BREAKDOWN - THIS RUN
+Timings come from labeled statements in v_monitor.query_requests for this
+session only. Building the dataset is the one-time cost; once the events exist,
+every analytical answer arrives in milliseconds.
+================================================================================
++----+-----------+----------------------------------------------+----------------+
+| #  |   phase   |                   activity                   |    elapsed     |
++----+-----------+----------------------------------------------+----------------+
+|  1 | BUILD     | Generate number seed (1/16 of total rows)    | 2.331 s        |
+|  2 | BUILD     | Load background events - 4 direct chunks     | 548.850 s      |
+|  3 | BUILD     | Build and embed 20,188-event fraud story     | 48 ms          |
+|  4 | ANALYTICS | Monthly aggregation of all events (LAP)      | 5 ms           |
+|  5 | ANALYTICS | MATCH - reconstruct fraud journeys           | 18 ms          |
+|  6 | ANALYTICS | CONDITIONAL_TRUE_EVENT - activation waves    | 5 ms           |
+|  7 | ANALYTICS | TIMESERIES - minute-grid normalization       | 8 ms           |
+|  8 | ANALYTICS | Point-in-time features + network degrees     | 85 ms          |
+|  9 | ANALYTICS | LOGISTIC_REG - in-database training          | 106 ms         |
+| 10 | ANALYTICS | Geospatial impossible-travel check           | 11 ms          |
+| 11 | ANALYTICS | PL/vSQL pre-transfer scans (18:05 + 18:10)   | 21 ms          |
++----+-----------+----------------------------------------------+----------------+
+(11 rows)
+
+
+================================================================================
+WHY VERTICA - WHAT EACH CAPABILITY CONTRIBUTED
+
+Partitioning + Live Aggregate Projection -> full-history aggregation in ms
+MATCH pattern matching                   -> 18 identical 8-step journeys
+CONDITIONAL_TRUE_EVENT windows           -> 4 coordinated activation waves
+TIMESERIES gap filling                   -> the journey on a one-minute grid
+In-database LOGISTIC_REG                 -> 96-99% risk where rules saw 6-13%
+Relationship analytics in SQL            -> shared devices, IPs, beneficiaries
+Geospatial ST_Distance                   -> impossible travel above 3,000 km/h
+PL/vSQL operational scan                 -> 6 HOLD + REVIEW, $44,244 protected
+
+One platform, one table, no data movement. The history explains the fraud;
+the same engine stops the next one before the money leaves the bank.
+================================================================================
+[dbadmin@localhost BANKING_DEMO]$ 

@@ -1,0 +1,111 @@
+
+================================================================================
+LAKEHOUSE BENCHMARK - THE DEMO QUERIES ON ROS vs PARQUET, ALL 800M ROWS
+Headline: the demo analytics re-executed on Parquet vs their ROS demo timings.
+Cross-check: generic shapes measured on both storages in this same session.
+================================================================================
+
+PREREQUISITE CHECK - the demo event table must already be loaded
++-----------------+
+| physical_events |
++-----------------+
+|       800000000 |
++-----------------+
+(1 row)
+
+
+FREE DISK SPACE - the Parquet export needs roughly 12-15 GB on /
+Filesystem            Size  Used Avail Use% Mounted on
+/dev/mapper/rlm-root  141G   19G  123G  14% /
+vsql:Vertica_Lakehouse_Benchmark_800M_v4.sql:59: NOTICE 4185:  Nothing was dropped
+
+1) Exporting the full event history to partitioned Parquet...
+
+PARITY CHECK - both storages must hold identical data
++-----------+-----------+-----------+-----------+--------+
+| rows_ros  |  rows_pq  |  sum_ros  |  sum_pq   | status |
++-----------+-----------+-----------+-----------+--------+
+| 800000000 | 800000000 | 440739.00 | 440739.00 | PASS   |
++-----------+-----------+-----------+-----------+--------+
+(1 row)
+
+
+2) Re-executing the demo analytics against the Parquet copy...
+vsql:Vertica_Lakehouse_Benchmark_800M_v4.sql:139: WARNING 8762:  SQL TIMESTAMPTZ is more appropriate for PARQUET TIMESTAMP because values are stored in UTC
+vsql:Vertica_Lakehouse_Benchmark_800M_v4.sql:143: WARNING 8762:  SQL TIMESTAMPTZ is more appropriate for PARQUET TIMESTAMP because values are stored in UTC
+vsql:Vertica_Lakehouse_Benchmark_800M_v4.sql:174: WARNING 8762:  SQL TIMESTAMPTZ is more appropriate for PARQUET TIMESTAMP because values are stored in UTC
+vsql:Vertica_Lakehouse_Benchmark_800M_v4.sql:204: WARNING 8762:  SQL TIMESTAMPTZ is more appropriate for PARQUET TIMESTAMP because values are stored in UTC
+vsql:Vertica_Lakehouse_Benchmark_800M_v4.sql:261: WARNING 8762:  SQL TIMESTAMPTZ is more appropriate for PARQUET TIMESTAMP because values are stored in UTC
+vsql:Vertica_Lakehouse_Benchmark_800M_v4.sql:317: WARNING 8762:  SQL TIMESTAMPTZ is more appropriate for PARQUET TIMESTAMP because values are stored in UTC
+vsql:Vertica_Lakehouse_Benchmark_800M_v4.sql:342: WARNING 8762:  SQL TIMESTAMPTZ is more appropriate for PARQUET TIMESTAMP because values are stored in UTC
+vsql:Vertica_Lakehouse_Benchmark_800M_v4.sql:366: WARNING 8762:  SQL TIMESTAMPTZ is more appropriate for PARQUET TIMESTAMP because values are stored in UTC
+3) Running the same-session cross-check on both storages...
+vsql:Vertica_Lakehouse_Benchmark_800M_v4.sql:419: WARNING 8762:  SQL TIMESTAMPTZ is more appropriate for PARQUET TIMESTAMP because values are stored in UTC
+vsql:Vertica_Lakehouse_Benchmark_800M_v4.sql:423: WARNING 8762:  SQL TIMESTAMPTZ is more appropriate for PARQUET TIMESTAMP because values are stored in UTC
+
+================================================================================
+HEADLINE - THE DEMO QUERIES: ROS TIMING FROM THE DEMO RUN vs PARQUET NOW
+Same SQL, same 800M rows, different storage. ros_demo_ms is read from the
+monitoring tables for the latest demo session; pq timings are from this run.
+================================================================================
++--------------------------------------+-------------+------------+------------+------------+
+|              demo_step               | ros_demo_ms | pq_cold_ms | pq_warm_ms | pq_vs_ros  |
++--------------------------------------+-------------+------------+------------+------------+
+| Monthly aggregation over 800M (LAP)  |           5 |       4835 |       4715 | 943.0x     |
+| MATCH - fraud journeys (August)      |          18 |        781 |        771 | 42.8x      |
+| Point-in-time features + network     |          85 |       3151 |       3144 | 37.0x      |
+| Geospatial impossible travel         |          11 |        926 |        914 | 83.1x      |
++--------------------------------------+-------------+------------+------------+------------+
+(4 rows)
+
+Storage-independent demo steps (waves, TIMESERIES grid, ML training, PL/vSQL
+scans) operate on the tiny extracted result sets and are identical on both.
+
+================================================================================
+CROSS-CHECK - GENERIC SHAPES, BOTH STORAGES MEASURED IN THIS SESSION
+================================================================================
++-------+------------------------------------+----------+----------+---------+---------+------------+
+| query |            description             | ros_cold | ros_warm | pq_cold | pq_warm | warm_ratio |
++-------+------------------------------------+----------+----------+---------+---------+------------+
+| Q1    | Monthly COUNT (LAP-eligible)       |        4 |        3 |    3273 |    3248 | 1,082.7x   |
+| Q2    | Monthly COUNT+SUM+AVG (base scan)  |     8018 |     7881 |    6177 |    6086 | 0.8x       |
+| Q3    | Jordan Blake account slice         |        5 |        2 |     775 |     778 | 389.0x     |
+| Q4    | August-only aggregation            |      239 |      142 |     417 |     428 | 3.0x       |
++-------+------------------------------------+----------+----------+---------+---------+------------+
+(4 rows)
+
+
+PROJECTION PROOF - what served the warm ROS Q1
++------------------------------------------+
+|           selected_projection            |
++------------------------------------------+
+| banking_events_monthly_lap               |
++------------------------------------------+
+(1 row)
+
+
+BUILD AND STORAGE COMPARISON - one-time cost and footprint of each storage
+ROS build time is taken from the demo run (label BFD_02_BACKGROUND); if the
+database was restarted since, it shows NOT CAPTURED.
++----------------+--------------------------------------+---------------+------------+
+|    storage     |             build_method             |  build_time   |  size_mb   |
++----------------+--------------------------------------+---------------+------------+
+| ROS (native)   | Direct load, sorted, LAP maintained  | 548.9 s       | 3,203      |
+| PARQUET (lake) | EXPORT TO PARQUET, month partitions  | 599.9 s       | du below   |
++----------------+--------------------------------------+---------------+------------+
+(2 rows)
+
+Parquet size on disk (cross-check):
+6729	/home/dbadmin/lakehouse_parquet
+
+Cleaning up: dropping the external table and removing the Parquet files...
+Cleanup complete. The demo schema and its 800M-row table were not touched.
+
+================================================================================
+HOW TO READ THE RESULTS
+The headline matrix answers the audience question directly: the same demo
+analytics, on the same 800M rows, in open Parquet vs native ROS. The cross-
+check matrix repeats generic shapes with both storages measured in this
+session, so cache conditions cannot be blamed for the gap. One engine reads
+both storages; native ROS + LAP is where the milliseconds live.
+================================================================================
