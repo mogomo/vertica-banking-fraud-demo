@@ -70,6 +70,7 @@ storage architecture, not from the engine favoring its own format.
 | `Vertica_Lakehouse_Benchmark_800M_v4_output.txt` | Unedited output of the benchmark run |
 | `Vertica_Banking_Fraud_Demo_v11.ipynb` | **Start here for the story.** A pre-executed, blog-style Jupyter notebook: the complete narrative with charts, SQL excerpts and all real results. Renders directly on GitHub; nothing needs to run |
 | `Vertica_Banking_Fraud_Demo_v11.html` / `.pdf` | The same notebook exported for reading outside GitHub |
+| 'Demo video ' https://www.youtube.com/watch?v=2pYAMfW0sgc | Full live presentation available on YouTube |
 
 ---
 
